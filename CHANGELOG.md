@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and renormalised by Erlang itself) and rounds that last digit away by
   hand, including the renormalisation that step can itself still trigger
   (9.5 and 9.96 both correctly become `1e+1`, not `10e+0`).
+- luerl_sandbox ignoring `max_time` when `max_reductions` is set
 
 ## [1.5.1]
 
