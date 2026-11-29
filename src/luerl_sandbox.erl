@@ -215,9 +215,11 @@ do_run(S, Flags, St) ->
         none ->
             receive_response(Runner, MaxT);
         MaxR when is_integer(MaxR), MaxR > 0 ->
-            case wait_reductions(Runner, MaxR) of
+            case wait_reductions(Runner, MaxR, deadline(MaxT)) of
                 {killed, R} ->
                     {error, {reductions, R}};
+                timeout ->
+                    {error, timeout};
                 ok ->
                     receive_response(Runner, MaxT)
             end;
@@ -236,7 +238,12 @@ start(Parent, S, Opts, St) ->
         end
      end, Opts).
 
-wait_reductions(Runner, MaxR) ->
+%% deadline(MaxTime) -> Deadline.
+%%  The monotonic time in msecs when max_time is up.
+deadline(infinity) -> infinity;
+deadline(MaxT) -> erlang:monotonic_time(millisecond) + MaxT.
+
+wait_reductions(Runner, MaxR, Deadline) ->
     case process_info(Runner, reductions) of
         undefined ->
             %% The process has died.
@@ -245,10 +252,17 @@ wait_reductions(Runner, MaxR) ->
             exit(Runner, kill),
             {killed, R};
         {reductions, _} ->
-	    %% We only check every default MAX_TIME so we don't
-	    %% overload the runner process too much.
-	    receive after ?MAX_TIME -> ok end,
-            wait_reductions(Runner, MaxR)
+            case erlang:monotonic_time(millisecond) >= Deadline of
+                true ->
+                    %% Kill the runner as its time is up.
+                    exit(Runner, kill),
+                    timeout;
+                false ->
+		    %% We only check every default MAX_TIME so we don't
+		    %% overload the runner process too much.
+		    receive after ?MAX_TIME -> ok end,
+                    wait_reductions(Runner, MaxR, Deadline)
+            end
     end.
 
 receive_response(Runner, Timeout) ->
