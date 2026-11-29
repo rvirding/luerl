@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and renormalised by Erlang itself) and rounds that last digit away by
   hand, including the renormalisation that step can itself still trigger
   (9.5 and 9.96 both correctly become `1e+1`, not `10e+0`).
+- luerl_sandbox reporting a script process which exits, or is killed by a
+  heap limit, as a timeout after `max_time` instead of with its exit reason
 
 ## [1.5.1]
 
