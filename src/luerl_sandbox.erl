@@ -210,29 +210,30 @@ run(S, St, MaxR, Opts, MaxT) ->
 do_run(S, Flags, St) ->
     MaxT = proplists:get_value(max_time, Flags),
     Opts = proplists:get_value(spawn_opts, Flags),
-    Runner = start(self(), S, Opts, St),
+    Ref = make_ref(),
+    Runner = start(self(), Ref, S, Opts, St),
     case proplists:get_value(max_reductions, Flags) of
         none ->
-            receive_response(Runner, MaxT);
+            receive_response(Runner, Ref, MaxT);
         MaxR when is_integer(MaxR), MaxR > 0 ->
             case wait_reductions(Runner, MaxR) of
                 {killed, R} ->
                     {error, {reductions, R}};
                 ok ->
-                    receive_response(Runner, MaxT)
+                    receive_response(Runner, Ref, MaxT)
             end;
         _Other ->
             exit(badarg)
     end.
 
-start(Parent, S, Opts, St) ->
+start(Parent, Ref, S, Opts, St) ->
     spawn_opt(fun() ->
         try
             Reply = luerl:do(S, St),
-            erlang:send(Parent, {self(), Reply})
+            erlang:send(Parent, {Ref, Reply})
         catch
             error:Reason ->
-                erlang:send(Parent, {self(), {error, Reason}})
+                erlang:send(Parent, {Ref, {error, Reason}})
         end
      end, Opts).
 
@@ -251,12 +252,11 @@ wait_reductions(Runner, MaxR) ->
             wait_reductions(Runner, MaxR)
     end.
 
-receive_response(Runner, Timeout) ->
+receive_response(Runner, Ref, Timeout) ->
     receive
-        {Runner, Reply} ->
+        {Ref, Reply} ->
             %% The runner has terminated.
-            Reply;
-        {error, Error} -> Error
+            Reply
     after
         Timeout ->
             %% Kill the runner as its time is up.
