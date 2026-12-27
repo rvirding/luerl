@@ -225,5 +225,86 @@ anonymous_function_stacktrace_name_test() ->
     Names = [N || {N, _, _} <- luerl:get_stacktrace(State1)],
     ?assertNot(lists:member(<<"foo">>, Names)).
 
+%% The line of a stack trace entry is the line being executed in that
+%% function, also when the call is inside a loop. A loop pushes a loop frame
+%% on top of the line of the loop statement, so the stale line of the loop
+%% statement must not replace the line inside the loop body.
+
+stacktrace_lines(Chunk) ->
+    State0 = luerl:init(),
+    {lua_error, _E, State1} = luerl:do_dec(Chunk, State0),
+    [Line || {_Name, _Args, Info} <- luerl:get_stacktrace(State1),
+             {line, Line} <- Info].
+
+stacktrace_line_in_numeric_for_test() ->
+    %% The script from the bug report: the failing call is on line 4.
+    Chunk = <<"print(\"line1\")\n"
+              "for i=1,10 do\n"
+              "    print(\"line3\")\n"
+              "    noSuchFunction()\n"
+              "end\n">>,
+    ?assertEqual(4, lists:last(stacktrace_lines(Chunk))).
+
+stacktrace_line_in_generic_for_test() ->
+    Chunk = <<"local t = {1, 2}\n"
+              "for _, v in ipairs(t) do\n"
+              "    error('boom')\n"
+              "end\n">>,
+    ?assertEqual([3], stacktrace_lines(Chunk)).
+
+stacktrace_line_in_while_and_repeat_test() ->
+    While = <<"local i = 0\n"
+              "while i < 3 do\n"
+              "    i = i + 1\n"
+              "    error('boom')\n"
+              "end\n">>,
+    ?assertEqual([4], stacktrace_lines(While)),
+    Repeat = <<"local i = 0\n"
+               "repeat\n"
+               "    i = i + 1\n"
+               "    error('boom')\n"
+               "until i > 2\n">>,
+    ?assertEqual([4], stacktrace_lines(Repeat)).
+
+stacktrace_line_in_nested_loops_test() ->
+    Chunk = <<"for i = 1, 2 do\n"
+              "    for j = 1, 2 do\n"
+              "        while true do\n"
+              "            error('boom')\n"
+              "        end\n"
+              "    end\n"
+              "end\n">>,
+    ?assertEqual([4], stacktrace_lines(Chunk)).
+
+stacktrace_line_in_loop_in_called_function_test() ->
+    %% Every function in the trace has its own line: the loop in f, and
+    %% the call of f in the loop at the top level.
+    Chunk = <<"function f()\n"
+              "    for i = 1, 3 do\n"
+              "        error('boom')\n"
+              "    end\n"
+              "end\n"
+              "\n"
+              "for i = 1, 3 do\n"
+              "    f()\n"
+              "end\n">>,
+    ?assertEqual([3, 8], stacktrace_lines(Chunk)).
+
+stacktrace_line_after_loop_test() ->
+    %% After a loop, also one left with break, the line is still that of
+    %% the failing statement.
+    Loop = <<"for i = 1, 2 do\n"
+             "    local x = i\n"
+             "end\n"
+             "error('boom')\n">>,
+    ?assertEqual([4], stacktrace_lines(Loop)),
+    Break = <<"for i = 1, 3 do\n"
+              "    if i == 2 then\n"
+              "        break\n"
+              "    end\n"
+              "end\n"
+              "error('boom')\n">>,
+    ?assertEqual([6], stacktrace_lines(Break)).
+
 bad_return_value(_Arg, _Args, State) ->
     lua_error(something_bad_happened, State).
