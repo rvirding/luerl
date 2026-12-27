@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - local function losing its name in luerl:get_stacktrace/1
+- luerl:get_stacktrace/1 (and luerl_old:get_stacktrace/1) reporting the line of
+  the enclosing loop statement, instead of the line being executed, for a
+  function frame running a loop
 - `string.format("%.0f", ...)` (and `%.0e`, `%.0g`) raised `badarg` instead
   of formatting, because Erlang's own `io_lib:format("~.*f"/"~.*e"/"~.*g", ...)`
   cannot represent every precision C's `printf` (and Lua's `%f`/`%e`/`%g`,

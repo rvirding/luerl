@@ -106,3 +106,20 @@ newindex_metamethod_test() ->
     {[TVal, MVal], _State1} = luerl_old:do(Chunk, State),
     ?assertEqual(456, TVal),
     ?assertEqual(nil, MVal).
+
+stacktrace_line_in_loop_test() ->
+    %% The line in the stack trace is the one being executed inside the
+    %% loop, not the one of the loop statement.
+    State0 = luerl_old:init(),
+    Chunk = <<"for i = 1, 2 do\n"
+              "    local x = i\n"
+              "    error('boom')\n"
+              "end\n">>,
+    State1 = try luerl_old:do(Chunk, State0) of
+                 _ -> error(no_lua_error)
+             catch
+                 error:{lua_error, _E, St} -> St
+             end,
+    Lines = [Line || {_N, _A, Info} <- luerl_old:get_stacktrace(State1),
+                     {line, Line} <- Info],
+    ?assertEqual([3], Lines).

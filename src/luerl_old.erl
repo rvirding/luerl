@@ -294,10 +294,15 @@ set_trace_data(Tdata, St) ->
 
 get_stacktrace(#luerl{cs=Stack}=St) ->
     Fun = fun (Frame, Acc) -> do_stackframe(Frame, Acc, St) end,
-    {_,Trace} = lists:foldl(Fun, {1,[]}, Stack),
+    {_,_,Trace} = lists:foldl(Fun, {1,false,[]}, Stack),
     lists:reverse(Trace).
 
-do_stackframe(#call_frame{func=Funref,args=Args}, {Line,Trace}, St) ->
+%% do_stackframe(Frame, {Line,NewLine,Trace}, State) -> {Line,NewLine,Trace}.
+%%  See luerl:get_stacktrace/1, a loop frame separates the current_line
+%%  of the loop statement from the one inside the loop body, only the
+%%  innermost is the line being executed.
+
+do_stackframe(#call_frame{func=Funref,args=Args}, {Line,_,Trace}, St) ->
     case Funref of
         #funref{} ->
             {Func,_} = luerl_heap:get_funcdef(Funref, St),
@@ -307,22 +312,25 @@ do_stackframe(#call_frame{func=Funref,args=Args}, {Line,Trace}, St) ->
                        N -> N
                    end,
             File = luerl_anno:get(file, Anno),
-            {Line,[{Name,Args,[{file,File},{line,Line}]} | Trace]};
+            {Line,false,[{Name,Args,[{file,File},{line,Line}]} | Trace]};
         #erl_func{code=Fun} ->
             {module,Module} = erlang:fun_info(Fun, module),
             {name,Name} = erlang:fun_info(Fun, name),
             FileName = get_filename(Module),
-            {Line,[{{Module,Name},Args,[{file,FileName}]} | Trace]};
+            {Line,false,[{{Module,Name},Args,[{file,FileName}]} | Trace]};
         #erl_mfa{m=M,f=F,a=A} ->
             FileName = get_filename(M),
-            %% {Line,[{{M,F},{A,Args},[{file,FileName}]} | Trace]};
-            %% {Line,[{{M,F},[A | Args],[{file,FileName}]} | Trace]};
-            {Line,[{{M,F,A},Args,[{file,FileName}]} | Trace]};
+            %% {Line,false,[{{M,F},{A,Args},[{file,FileName}]} | Trace]};
+            %% {Line,false,[{{M,F},[A | Args],[{file,FileName}]} | Trace]};
+            {Line,false,[{{M,F,A},Args,[{file,FileName}]} | Trace]};
         Other ->
-            {Line,[{Other,Args,[{file,<<"-no-file-">>},{line,Line}]} | Trace]}
+            {Line,false,[{Other,Args,[{file,<<"-no-file-">>},
+                                      {line,Line}]} | Trace]}
     end;
-do_stackframe(#current_line{line=Line}, {_,Trace}, _St) ->
-    {Line,Trace};
+do_stackframe(#current_line{line=Line}, {_,false,Trace}, _St) ->
+    {Line,true,Trace};
+do_stackframe(#current_line{}, {_,true,_}=Acc, _St) ->
+    Acc;                                        %Same function, older line
 do_stackframe(#loop_frame{}, Acc, _St) ->       %Ignore these
     Acc.
 
